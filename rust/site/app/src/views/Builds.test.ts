@@ -1,12 +1,19 @@
 import { screen, waitFor, within } from '@testing-library/svelte';
 import { expect, test } from 'vitest';
 import fixture from '../test/fixtures/data.json';
-import { start } from '../test/start';
+import { start, navTo } from '../test/start';
+import { CLASS_COLORS } from '../ui/colors';
 
 const main = () => screen.getByRole('main');
-const meterRows = () => [...main().querySelectorAll<HTMLElement>('.mrow')];
+const classCols = () => [...main().querySelectorAll<HTMLElement>('.chart .col')];
 const tableRows = () => [...main().querySelectorAll<HTMLElement>('tbody tr')];
-const cells = () => tableRows().map((r) => [...r.querySelectorAll('td')].map((td) => td.textContent!.trim()));
+// What each cell says aloud: a picture's stand-in letter is hidden from screen readers.
+const spoken = (el: Element) => {
+  const copy = el.cloneNode(true) as Element;
+  copy.querySelectorAll('[aria-hidden="true"]').forEach((n) => n.remove());
+  return copy.textContent!.trim();
+};
+const cells = () => tableRows().map((r) => [...r.querySelectorAll('td')].map(spoken));
 const filter = () => screen.getByRole('combobox', { name: 'Class' });
 
 const A = 'p0000000001';
@@ -29,13 +36,12 @@ async function choose(user: Awaited<ReturnType<typeof start>>['user'], option: s
 
 test('class popularity: most played first, with ascendancies, counts and colours', async () => {
   await start('#builds', league);
-  expect(meterRows().map((r) => r.querySelector('b')!.textContent)).toEqual(['Witch', 'Unknown class', 'Warrior']);
-  const [witch, unknown] = meterRows();
-  expect(witch!.querySelector('.mname span')!.textContent).toBe('Lich, No ascendancy yet');
+  expect(classCols().map((r) => r.querySelector('b')!.textContent)).toEqual(['Witch', 'Unknown class', 'Warrior']);
+  const [witch, unknown] = classCols();
+  expect(witch!.querySelector('.sub')!.textContent).toBe('Lich, No ascendancy yet');
   expect(witch!.classList.contains('cc-witch')).toBe(true);
   expect(unknown!.className).not.toContain('cc-');
-  const meter = within(main()).getByRole('meter', { name: 'Witch' });
-  expect(meter.getAttribute('aria-valuetext')).toBe('2 builds');
+  expect(witch!.querySelector('.val')!.textContent).toBe('2 builds');
   expect(main().querySelector('.nobody')!.textContent).toBe(
     'Nobody yet: Druid, Duelist, Huntress, Mercenary, Monk, Ranger, Shadow, Sorceress',
   );
@@ -43,7 +49,7 @@ test('class popularity: most played first, with ascendancies, counts and colours
 
 test('each class has its picture, and a letter where there is none', async () => {
   await start('#builds', league);
-  const [witch, unknown] = meterRows();
+  const [witch, unknown] = classCols();
   expect(witch!.querySelector('.sigil img')!.getAttribute('src')).toBe('img/classes/witch.png');
   expect(witch!.querySelector('.sigil')!.textContent!.trim()).toBe('W');
   expect(unknown!.querySelector('.sigil img')).toBeNull();
@@ -58,7 +64,7 @@ test('who plays what: by player then build, with ascendancy colours and safe lin
     ['Zed', 'Bonk', 'Titan', 'Open build Bonk'],
     ['Zed', 'Hex', 'Witch \u{b7} No ascendancy yet', 'None'],
   ]);
-  expect(tableRows()[1]!.querySelector('.cell')!.classList.contains('cc-witch')).toBe(true);
+  expect(tableRows()[1]!.querySelector<HTMLElement>('.ct')!.style.getPropertyValue('--cc')).toBe(CLASS_COLORS.witch);
   expect(within(tableRows()[0]!).getByRole('link', { name: 'Amy' }).getAttribute('href')).toBe(`#player-${B}`);
   const link = within(main()).getByRole('link', { name: /^Open ?build Bonk$/ });
   expect(link.getAttribute('href')).toBe('https://pobb.in/abc');
@@ -69,7 +75,7 @@ test('the class filter narrows the table, not the popularity bars', async () => 
   const { user } = await start('#builds', league);
   await choose(user, 'Witch');
   expect(cells().map((c) => c[1])).toEqual(['Zap', 'Hex']);
-  expect(meterRows()).toHaveLength(3);
+  expect(classCols()).toHaveLength(3);
   expect(filter().textContent).toContain('Witch');
   await choose(user, 'All');
   expect(tableRows()).toHaveLength(4);
@@ -94,10 +100,9 @@ test('a class nobody plays says so', async () => {
 test('the filter keeps its value across views', async () => {
   const { user } = await start('#builds', league);
   await choose(user, 'Warrior');
-  const nav = within(screen.getByRole('navigation', { name: 'Site' }));
-  await user.click(nav.getByRole('link', { name: 'Farms' }));
+  await navTo(user, 'Farms');
   await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Farms'));
-  await user.click(nav.getByRole('link', { name: 'Builds' }));
+  await navTo(user, 'Builds');
   await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Builds'));
   expect(filter().textContent).toContain('Warrior');
   expect(cells().map((c) => c[1])).toEqual(['Bonk']);
@@ -114,7 +119,7 @@ test('no builds at all says how to add one', async () => {
   await start('#builds', { ...fixture, builds: [] });
   expect(within(main()).getByText('None yet. Use /build add.')).toBeTruthy();
   expect(main().querySelector('.help')!.textContent).toContain('Add with');
-  expect(meterRows()).toHaveLength(0);
+  expect(classCols()).toHaveLength(0);
 });
 
 test('two builds with the same name both show', async () => {

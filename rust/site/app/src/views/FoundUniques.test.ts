@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/svelte';
 import { expect, test } from 'vitest';
 import fixture from '../test/fixtures/data.json';
-import { start } from '../test/start';
+import { start, navTo } from '../test/start';
 
 const A = 'p0000000001';
 const B = 'p0000000002';
@@ -21,7 +21,13 @@ const league = {
 
 const main = () => screen.getByRole('main');
 const rows = () => [...main().querySelectorAll<HTMLElement>('tbody tr')];
-const column = (n: number) => rows().map((r) => r.querySelectorAll('td')[n]!.textContent!.trim());
+// What a cell says aloud: a picture's stand-in letter is hidden from screen readers.
+const spoken = (el: Element) => {
+  const copy = el.cloneNode(true) as Element;
+  copy.querySelectorAll('[aria-hidden="true"]').forEach((n) => n.remove());
+  return copy.textContent!.trim();
+};
+const column = (n: number) => rows().map((r) => spoken(r.querySelectorAll('td')[n]!));
 const search = () => screen.getByRole('searchbox', { name: 'Search' });
 const filter = () => screen.getByRole('combobox', { name: 'Player' });
 const options = () => screen.getAllByRole('option', { hidden: true });
@@ -44,8 +50,8 @@ test('a row shows its finder’s picture and the class they were on at the time'
     avatars: { [A]: 'img/avatars/zed.png' },
     builds: [build(A, 'Monk', '2026-11-25T00:00:00Z'), build(A, 'Witch', '2026-11-01T00:00:00Z'), build(B, 'Warrior', '2026-11-25T00:00:00Z')],
   });
-  expect(rows()[0]!.querySelector('img.avatar')!.getAttribute('src')).toBe('img/avatars/zed.png');
-  expect(rows()[1]!.querySelector('img.avatar')).toBeNull();
+  expect(rows()[0]!.querySelector('.ui-av img')!.getAttribute('src')).toBe('img/avatars/zed.png');
+  expect(rows()[1]!.querySelector('.ui-av img')).toBeNull();
   // Zed's find predates the Monk; Amy's has no readable time; the last finder has no builds.
   expect(rows().map((r) => r.className.match(/cc-[a-z]+/)?.[0] ?? '')).toEqual(['cc-witch', 'cc-warrior', 'cc-witch', '']);
 });
@@ -85,11 +91,10 @@ test('both filters keep their values across views', async () => {
   await user.type(search(), 'head');
   await user.click(filter());
   await user.click(screen.getByRole('option', { name: 'Zed (2)', hidden: true }));
-  const nav = within(screen.getByRole('navigation', { name: 'Site' }));
-  await user.click(nav.getByRole('link', { name: 'Players' }));
+  await navTo(user, 'Players');
   await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Players'));
   expect((search() as HTMLInputElement).value).toBe('');
-  await user.click(nav.getByRole('link', { name: 'Found uniques' }));
+  await navTo(user, 'Found uniques');
   await waitFor(() => expect(column(0)).toEqual(['Headhunter']));
   expect((search() as HTMLInputElement).value).toBe('head');
   expect(filter().textContent).toContain('Zed (2)');

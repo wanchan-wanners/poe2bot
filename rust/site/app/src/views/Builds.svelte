@@ -1,17 +1,19 @@
 <script lang="ts">
-  import AscCell from '../components/AscCell.svelte';
   import BuildLink from '../components/BuildLink.svelte';
-  import ClassSigil from '../components/ClassSigil.svelte';
-  import DataTable from '../components/DataTable.svelte';
-  import FilterSelect from '../components/FilterSelect.svelte';
-  import MeterPanel from '../components/MeterPanel.svelte';
-  import MeterRow from '../components/MeterRow.svelte';
-  import PlayerAvatar from '../components/PlayerAvatar.svelte';
+  import ClassChart from '../components/ClassChart.svelte';
+  import ClassTag from '../components/ClassTag.svelte';
   import PlayerLink from '../components/PlayerLink.svelte';
-  import ViewHead from '../components/ViewHead.svelte';
   import ViewStatus from '../components/ViewStatus.svelte';
   import { useApp } from '../lib/app-state.svelte';
-  import { ccClass, NO_ASC, UNKNOWN_CLASS } from '../lib/classes';
+  import { ascLabel, ccClass, classIcon, NO_ASC, UNKNOWN_CLASS } from '../lib/classes';
+  import Avatar from '../ui/Avatar.svelte';
+  import Code from '../ui/Code.svelte';
+  import { classColor } from '../ui/colors';
+  import DataTable from '../ui/DataTable.svelte';
+  import EmptyState from '../ui/EmptyState.svelte';
+  import PageHeader from '../ui/PageHeader.svelte';
+  import SectionHeading from '../ui/SectionHeading.svelte';
+  import Select from '../ui/Select.svelte';
   import { keyed } from '../lib/keys';
 
   const app = useApp();
@@ -43,7 +45,6 @@
     groups.filter((g) => g.builds.length).sort((a, b) => b.builds.length - a.builds.length || a.name.localeCompare(b.name)),
   );
   const nobody = $derived(groups.filter((g) => !g.builds.length).map((g) => g.name).sort((a, b) => a.localeCompare(b)));
-  const max = $derived(Math.max(1, ...used.map((g) => g.builds.length)));
 
   const shown = $derived(
     keyed(
@@ -56,50 +57,61 @@
 </script>
 
 <section>
-  <ViewHead title="Builds">
-    {#snippet help()}Add with <code>/build add</code>.{/snippet}
-    {#snippet filters()}
-      <FilterSelect label="Class" items={options} value={app.buildsClass} disabled={!data} onchange={(v) => (app.buildsClass = v)} />
+  <PageHeader title="Builds">
+    {#snippet help()}Add with <Code>/build add</Code>.{/snippet}
+    {#snippet actions()}
+      <Select label="Class" items={options} value={app.buildsClass} disabled={!data} onchange={(v) => (app.buildsClass = v ?? '')} />
     {/snippet}
-  </ViewHead>
+  </PageHeader>
 
-  <h2 class="sec">Classes</h2>
-  {#if data}
-    <MeterPanel {nobody}>
-      {#each used as group (group.name)}
-        <MeterRow name={group.name} count={group.builds.length} {max} unit="build" accent={ccClass(group.name)}>
-          {#snippet icon()}<ClassSigil icon={group.icon} letter={group.letter} />{/snippet}
-          {#snippet sub()}{group.ascendancies}{/snippet}
-        </MeterRow>
-      {/each}
-    </MeterPanel>
-  {/if}
-
-  <h2 class="sec">Builds</h2>
+  <SectionHeading text="Builds" />
   {#if !data}
     <ViewStatus loading="Loading builds" />
   {:else if shown.length}
-    <DataTable kind="btable" heads={['Player', 'Build', 'Ascendancy', 'Guide']}>
-      {#each shown as { key, row } (key)}
-        <tr>
-          <td class="strong">
-            <span class="who"><PlayerAvatar src={data.avatars.get(row.id)} /><PlayerLink id={row.id} name={row.p} /></span>
-          </td>
-          <td>{row.name}</td>
-          <td><AscCell {data} build={row} /></td>
-          <td><BuildLink build={row} /></td>
-        </tr>
-      {/each}
-    </DataTable>
+    <div class="btable">
+      <DataTable heads={[{ key: 'player', label: 'Player' }, { key: 'build', label: 'Build' }, { key: 'asc', label: 'Ascendancy' }, { key: 'guide', label: 'Guide' }]} minWidth={620} stack>
+        {#each shown as { key, row } (key)}
+          <tr>
+            <td class="sub">
+              <span class="who"><Avatar src={data.avatars.get(row.id) ?? null} name={row.p} size={26} color={classColor(row.cls)} decorative /><b><PlayerLink id={row.id} name={row.p} /></b></span>
+            </td>
+            <td class="title">{row.name}</td>
+            <td class="sub"><ClassTag cls={row.cls} text={ascLabel(row)} icon={classIcon(data, row.cls)} /></td>
+            <td class="trail"><BuildLink build={row} /></td>
+          </tr>
+        {/each}
+      </DataTable>
+    </div>
   {:else if data.builds.length}
-    <div class="empty">No {app.buildsClass} builds yet.</div>
+    <EmptyState text="No {app.buildsClass} builds yet." />
   {:else}
-    <div class="empty">None yet. Use /build add.</div>
+    <EmptyState text="None yet. Use /build add." />
+  {/if}
+
+  {#if data}
+    <SectionHeading text="Classes" />
+    <ClassChart
+      rows={used.map((g) => ({ name: g.name, icon: g.icon, letter: g.letter, count: g.builds.length, sub: g.ascendancies }))}
+      {nobody}
+      unit="build"
+      accent={ccClass}
+    />
   {/if}
 </section>
 
 <style>
-  .who { display: flex; align-items: center; gap: 10px; }
-  /* The class colour rings the sigil too. */
-  section :global([class*=" cc-"] > .sigil) { box-shadow: 0 0 0 1px var(--cc); }
+  .who { display: flex; align-items: center; gap: var(--s-3); }
+  .who b { font-weight: 600; }
+  .who :global(a) { color: var(--fg); text-decoration: none; }
+  .who :global(a:hover) { color: var(--gold-hi); text-decoration: underline; text-underline-offset: 3px; }
+  @media (max-width: 767px) {
+    /* The build's name is the row's title, so the player moves to the second line: the picture
+       to the left of both lines, and the name's link covers the row. */
+    .btable :global(td.sub:has(.who)), .who { display: contents; }
+    .who :global(.ui-av) { --size: 40px !important; grid-column: 2; grid-row: 1 / 3; margin-left: var(--s-3); }
+    .who b { grid-column: 3; grid-row: 2; align-self: start; padding: 0 0 9px var(--s-3); font-size: var(--t-sm); font-weight: 400; white-space: nowrap; }
+    .who :global(a) { position: static !important; color: var(--muted); }
+    .who :global(a)::after { content: ""; position: absolute; inset: 0; }
+    .btable :global(td.trail a) { min-width: 44px; justify-content: flex-end; }
+  }
 </style>

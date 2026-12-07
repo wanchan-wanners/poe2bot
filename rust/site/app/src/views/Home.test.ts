@@ -15,7 +15,7 @@ afterEach(() => void vi.useRealTimers());
 test('found uniques shows the newest eight, each linking its finder', async () => {
   const found = Array.from({ length: 10 }, (_, i) => ({ ...fixture.found[0]!, name: `Find ${i}` }));
   await start('#home', { ...fixture, found });
-  expect(finds().map((li) => li.querySelector('.fn')!.textContent)).toEqual(Array.from({ length: 8 }, (_, i) => `Find ${i}`));
+  expect(finds().map((li) => li.querySelector('.ui-name')!.textContent)).toEqual(Array.from({ length: 8 }, (_, i) => `Find ${i}`));
   expect(finds()[0]!.querySelector('a.plink')!.getAttribute('href')).toBe(`#player-${found[0]!.player}`);
 });
 
@@ -41,7 +41,7 @@ test('each player links to their page, labelled by their newest build, with no f
     farms: { Breach: [id] },
   });
   const rows = within(screen.getByRole('complementary', { name: 'Leaderboard' })).getAllByRole('listitem');
-  expect(rows.map(text)).toEqual(['\u{2013} N NewbieNo build yet', '\u{2013} Z ZedBlood Mage']);
+  expect(rows.map(text)).toEqual(['\u{2013} Unranked N NewbieNo build yet', '\u{2013} Unranked Z ZedBlood Mage']);
   const zed = rows[1]!.querySelector('a')!;
   expect(zed.getAttribute('href')).toBe(`#player-${id}`);
   expect(rows[1]!.textContent).not.toContain('Breach');
@@ -68,7 +68,7 @@ test('ranked players come first, by their best character, and unlinked ones are 
     },
   });
   const rows = within(screen.getByRole('complementary', { name: 'Leaderboard' })).getAllByRole('listitem');
-  expect(rows.map(text)).toEqual(['1 C CyInvoker Lv 90', '2 B BoMonk Lv 80', '\u{2013} A AnnNo build yet']);
+  expect(rows.map(text)).toEqual(['1 Rank 1 C CyInvoker Level 90', '2 Rank 2 B BoMonk Level 80', '\u{2013} Unranked A AnnNo build yet']);
 });
 
 test('the league invite and a command can be copied', async () => {
@@ -139,14 +139,14 @@ test('if the data fails, the page keeps its words and shows no finds', async () 
 
 test('the countdown strip shows on every view', async () => {
   await start('#farms');
-  expect(document.querySelectorAll('.launch')).toHaveLength(1);
+  expect(document.querySelectorAll('.strip')).toHaveLength(1);
 });
 
 test('the countdown ticks each second and then says it is live', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(Date.UTC(2026, 11, 11, 20, 0, 0) - (86_400 + 2 * 3600 + 3 * 60 + 2) * 1000);
   render(LaunchStrip);
-  const strip = () => text(document.querySelector('.launch')!);
+  const strip = () => text(document.querySelector('.strip')!);
   expect(strip()).toBe('1.0 launches in 1d 2h 3m 02s');
   await vi.advanceTimersByTimeAsync(1000);
   expect(strip()).toBe('1.0 launches in 1d 2h 3m 01s');
@@ -154,4 +154,4 @@ test('the countdown ticks each second and then says it is live', async () => {
   expect(strip()).toBe('1.0 is live! Patch notes');
   expect(screen.getByRole('link', { name: 'Patch notes' }).getAttribute('rel')).toBe('noopener noreferrer');
   expect(vi.getTimerCount()).toBe(0);
-});
+}, 30_000); // steps through a day of one-second ticks
