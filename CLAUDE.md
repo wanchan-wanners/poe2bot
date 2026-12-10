@@ -75,6 +75,7 @@ answer, and their data would drift apart. Any `poe2bot.db` on a PC is an old cop
 - `/setup channel`: where the WISHLIST message lives (its title links to the site).
 - `/setup showcase`: pasted items become showcase cards (default #showcase).
 - `/setup found`: pasted uniques are logged as found (default #found-uniques).
+- `/setup remove-found`: takes an entry out of Recently found (its Discord post stays).
 - On startup the bot creates #showcase and #found-uniques if they're missing. Channel IDs are
   stored in the `settings` table, not `.env`.
 

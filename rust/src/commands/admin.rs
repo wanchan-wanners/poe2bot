@@ -1,12 +1,17 @@
-//! /setup channel | showcase | found | refresh-uniques | icons | account | ladder.
+//! /setup channel | showcase | found | remove-found | refresh-uniques | icons | account | ladder.
 //!
-//! Non-ASCII characters are written as escapes: \u{2014} em dash.
+//! Non-ASCII characters are written as escapes: \u{2014} em dash, \u{b7} middle dot.
 
-use serenity::all::ChannelId;
+use std::sync::Mutex;
+
+use serenity::all::{ChannelId, CreateAutocompleteResponse};
 
 use crate::catalog::CatalogError;
-use crate::commands::{Reply, is_admin, send};
-use crate::state::{Context, Error};
+use crate::commands::{
+    MAX_CHOICES, MAX_LABEL, Reply, autocomplete, clip, contains_ci, is_admin, name_fn, send,
+};
+use crate::db::{Database, Find};
+use crate::state::{Context, Error, lock_db};
 
 pub const ONLY_ADMINS: &str = "Only admins (Manage Server) can do that.";
 
@@ -37,6 +42,7 @@ pub fn icons_message(added: usize, problems: &[String]) -> String {
         "setup_channel",
         "setup_showcase",
         "setup_found",
+        "setup_remove_found",
         "setup_refresh_uniques",
         "setup_icons",
         "crate::commands::account::setup_account",
@@ -60,8 +66,10 @@ pub async fn setup_showcase(
     if !is_admin(ctx) {
         return send(ctx, Reply::private(ONLY_ADMINS)).await;
     }
-    crate::state::lock_db(&ctx.data().db)
-        .set_setting(crate::commands::showcase::CHANNEL_KEY, &channel.get().to_string())?;
+    crate::state::lock_db(&ctx.data().db).set_setting(
+        crate::commands::showcase::CHANNEL_KEY,
+        &channel.get().to_string(),
+    )?;
     send(
         ctx,
         Reply::private(format!(
@@ -98,6 +106,97 @@ pub async fn setup_found(
     .await
 }
 
+/// What identifies a find in the /setup remove-found list.
+fn find_id(f: &Find) -> String {
+    match f.drop_id {
+        Some(id) => format!("drop:{id}"),
+        None => clip(
+            &format!("found:{}:{}", f.owner_id, f.name.to_lowercase()),
+            MAX_LABEL,
+        ),
+    }
+}
+
+/// Everyone's finds, newest first, as "unique, finder, when" choices.
+pub fn remove_found_choices(
+    db: &Mutex<Database>,
+    current: &str,
+    name_of: &dyn Fn(i64) -> String,
+) -> Result<Vec<(String, String)>, Error> {
+    let finds = lock_db(db).finds()?;
+    Ok(finds
+        .iter()
+        .map(|f| {
+            let when = f.at.get(..16).unwrap_or(&f.at).replace('T', " ");
+            // Details first, so a very long name can't push them off the end.
+            let tail = format!(" \u{b7} {} \u{b7} {when} UTC", name_of(f.owner_id));
+            let room = MAX_LABEL.saturating_sub(tail.chars().count());
+            let label = clip(&format!("{}{tail}", clip(&f.name, room)), MAX_LABEL);
+            (label, find_id(f))
+        })
+        .filter(|(label, _)| contains_ci(label, current))
+        .take(MAX_CHOICES)
+        .collect())
+}
+
+pub fn handle_remove_found(
+    db: &Mutex<Database>,
+    entry: &str,
+    name_of: &dyn Fn(i64) -> String,
+) -> Result<Reply, Error> {
+    let db = lock_db(db);
+    let find = db.finds()?.into_iter().find(|f| find_id(f) == entry.trim());
+    let Some(find) = find else {
+        return Ok(Reply::private("Pick an entry from the list."));
+    };
+    db.remove_find(&find)?;
+    let who = name_of(find.owner_id);
+    let mut text = format!(
+        "Removed **{}** (found by **{who}**) from Recently found. The website updates within a \
+         minute. If it has a post in Discord, delete that by hand.",
+        find.name
+    );
+    if find.drop_id.is_some() {
+        return Ok(Reply::private(text));
+    }
+    let key = find.name.to_lowercase();
+    if db
+        .remaining_needs()?
+        .iter()
+        .any(|n| n.owner_id == find.owner_id && n.name.to_lowercase() == key)
+    {
+        text.push_str(&format!(" It's back on **{who}**'s wishlist."));
+    }
+    Ok(Reply::private(text).refreshing())
+}
+
+async fn remove_found_autocomplete(ctx: Context<'_>, current: &str) -> CreateAutocompleteResponse {
+    if !is_admin(ctx) {
+        return autocomplete(Vec::new());
+    }
+    let names = name_fn(ctx);
+    let c = remove_found_choices(&ctx.data().db, current, &names).unwrap_or_else(|e| {
+        tracing::error!("Autocomplete for /setup remove-found failed: {e}");
+        Vec::new()
+    });
+    autocomplete(c)
+}
+
+/// Take an entry out of Recently found
+#[poise::command(slash_command, rename = "remove-found")]
+pub async fn setup_remove_found(
+    ctx: Context<'_>,
+    #[description = "The find to remove"]
+    #[autocomplete = "remove_found_autocomplete"]
+    entry: String,
+) -> Result<(), Error> {
+    if !is_admin(ctx) {
+        return send(ctx, Reply::private(ONLY_ADMINS)).await;
+    }
+    let reply = handle_remove_found(&ctx.data().db, &entry, &name_fn(ctx))?;
+    send(ctx, reply).await
+}
+
 /// Choose the channel where the wishlist lives
 #[poise::command(slash_command, rename = "channel")]
 pub async fn setup_channel(
@@ -115,10 +214,7 @@ pub async fn setup_channel(
         .await;
     send(
         ctx,
-        Reply::private(format!(
-            "The wishlist now lives in <#{}>.",
-            channel.get()
-        )),
+        Reply::private(format!("The wishlist now lives in <#{}>.", channel.get())),
     )
     .await
 }
@@ -159,6 +255,79 @@ pub async fn setup_icons(ctx: Context<'_>) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::testutil::{db, hh_count, name_of};
+    use crate::db::FoundSource;
+
+    #[test]
+    fn remove_found_takes_out_only_the_picked_find() {
+        let db = db();
+        {
+            let d = lock_db(&db);
+            d.add_drop(7, "Headhunter").unwrap();
+            d.add_drop(7, "Headhunter").unwrap();
+            d.add_drop(8, "Heart of the Well").unwrap();
+        }
+        let all = remove_found_choices(&db, "", &name_of).unwrap();
+        assert_eq!(all.len(), 3);
+        let heart = remove_found_choices(&db, "heart", &name_of).unwrap();
+        assert_eq!(heart.len(), 1);
+        assert!(
+            heart[0]
+                .0
+                .starts_with("Heart of the Well \u{b7} 8 \u{b7} 20")
+        );
+
+        let hh = remove_found_choices(&db, "headhunter", &name_of).unwrap();
+        let reply = handle_remove_found(&db, &hh[0].1, &name_of).unwrap();
+        assert!(
+            reply
+                .content
+                .starts_with("Removed **Headhunter** (found by **7**)")
+        );
+        assert!(!reply.content.contains("wishlist") && !reply.content.contains("<@"));
+        let left = remove_found_choices(&db, "", &name_of).unwrap();
+        assert_eq!(left.len(), 2);
+        assert!(left.contains(&hh[1]) && left.contains(&heart[0]));
+
+        // Already gone, or typed instead of picked.
+        for entry in [hh[0].1.as_str(), "Headhunter", ""] {
+            let reply = handle_remove_found(&db, entry, &name_of).unwrap();
+            assert_eq!(reply.content, "Pick an entry from the list.");
+        }
+        assert_eq!(lock_db(&db).finds().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn removing_a_wishlist_find_puts_it_back_for_that_player_only() {
+        let db = db();
+        {
+            let d = lock_db(&db);
+            for uid in [7, 8] {
+                d.upsert_build(uid, "Main", "s", &[hh_count(2)], "", "")
+                    .unwrap();
+                d.mark_found(uid, "Headhunter", FoundSource::Manual, 2)
+                    .unwrap();
+            }
+            assert!(d.remaining_needs().unwrap().is_empty());
+        }
+        let reply = handle_remove_found(&db, "found:7:headhunter", &name_of).unwrap();
+        assert!(reply.content.ends_with("It's back on **7**'s wishlist."));
+        assert!(reply.refresh_list);
+        let d = lock_db(&db);
+        let needs = d.remaining_needs().unwrap();
+        assert_eq!(needs.len(), 1);
+        assert_eq!((needs[0].owner_id, needs[0].remaining), (7, 2));
+        assert_eq!(d.recent_found(10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn long_names_keep_the_finder_in_the_choice() {
+        let db = db();
+        lock_db(&db).add_drop(7, &"x".repeat(300)).unwrap();
+        let c = remove_found_choices(&db, "", &name_of).unwrap();
+        assert_eq!(c[0].0.chars().count(), MAX_LABEL);
+        assert!(c[0].0.ends_with(" UTC") && c[0].0.contains(" \u{b7} 7 \u{b7} "));
+    }
 
     #[test]
     fn setup_messages() {

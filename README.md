@@ -86,6 +86,7 @@ live. A dedicated channel like `#wanted-uniques` works best.
 | `/setup channel <channel>` | Admins only. Sets where the list lives. |
 | `/account link <account>` | Links your PoE account (`Name#1234`), so the website's leaderboard shows your Discord username. |
 | `/setup account <player> <account>` | Admins only. Links a PoE account to someone, or moves it if it's linked to the wrong person. |
+| `/setup remove-found <entry>` | Admins only. Takes an entry out of Recently found. If it was ticked off a wishlist, it goes back on that player's list. Delete its Discord post by hand. |
 | `/setup ladder <url>` | Admins only. Sets the private league (its pathofexile.com page) shown on the leaderboard. The bot reads it every 15 minutes. |
 | `/setup icons` | Admins only. Uploads the game icons for farming mechanics to the bot. |
 | `/setup refresh-uniques` | Admins only. Reloads the unique list from GGG's trade data and the RePoE game-file export, for example after a patch. The bot also refreshes it every week by itself. |

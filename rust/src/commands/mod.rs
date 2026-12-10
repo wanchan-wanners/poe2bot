@@ -460,6 +460,7 @@ mod tests {
             "unfound",
             "guide",
             "setup channel",
+            "setup remove-found",
             "want",
             "unwant",
             "unique",

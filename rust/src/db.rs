@@ -229,6 +229,17 @@ pub struct Wiped {
     pub farms: usize,
 }
 
+/// One entry in Recently found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Find {
+    /// Its row in `drops`; None for a wishlist find (one row per player and unique).
+    pub drop_id: Option<i64>,
+    pub owner_id: i64,
+    pub name: String,
+    /// RFC3339 time.
+    pub at: String,
+}
+
 /// One stored item showcase.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Showcase {
@@ -801,6 +812,39 @@ impl Database {
         )?;
         let rows = stmt.query_map([limit as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         rows.collect()
+    }
+
+    /// The same finds as [`Self::recent_found`], each with what [`Self::remove_find`] needs to
+    /// remove it.
+    pub fn finds(&self) -> Result<Vec<Find>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT NULL, owner_id, name, updated_at FROM found WHERE count > 0 \
+             UNION ALL SELECT id, owner_id, name, at FROM drops \
+             ORDER BY 4 DESC, 3",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(Find {
+                drop_id: r.get(0)?,
+                owner_id: r.get(1)?,
+                name: r.get(2)?,
+                at: r.get(3)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    /// Take a find out of Recently found. A wishlist find loses its whole found mark, so the
+    /// unique goes back on that player's wishlist if a build still needs it. False when it was
+    /// already gone.
+    pub fn remove_find(&self, find: &Find) -> Result<bool> {
+        let n = match find.drop_id {
+            Some(id) => self.conn.execute("DELETE FROM drops WHERE id = ?", [id])?,
+            None => self.conn.execute(
+                "DELETE FROM found WHERE owner_id = ? AND key = ?",
+                params![find.owner_id, find.name.to_lowercase()],
+            )?,
+        };
+        Ok(n > 0)
     }
 
     pub fn remaining_needs(&self) -> Result<Vec<Need>> {
