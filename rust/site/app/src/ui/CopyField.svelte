@@ -4,12 +4,14 @@
   interface Props {
     text: string;
     what: string;
+    /** Makes the text a link that opens in a new tab. */
+    href?: string;
   }
-  let { text, what }: Props = $props();
+  let { text, what, href }: Props = $props();
 </script>
 
 <div class="cf">
-  <code>{text}</code>
+  <code>{#if href}<a {href} target="_blank" rel="noopener noreferrer">{text}</a>{:else}{text}{/if}</code>
   <CopyButton {text} {what} />
 </div>
 
@@ -17,4 +19,5 @@
   /* The sunk well from .ui-field. */
   .cf { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4); background: var(--grain), linear-gradient(180deg, #040404, #0a0908); border: 1px solid; border-color: #5a4329 var(--edge) #a5815a var(--edge); border-radius: var(--radius); box-shadow: inset 0 2px 4px rgba(0, 0, 0, .85), 0 1px 0 rgba(236, 217, 166, .06); }
   code { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--parchment); font: var(--t-sm) var(--font-mono); user-select: all; }
+  a { color: var(--gold-hi); text-decoration: underline; text-decoration-color: var(--bronze); text-underline-offset: 3px; }
 </style>

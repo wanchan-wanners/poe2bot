@@ -71,8 +71,9 @@ test('ranked players come first, by their best character, and unlinked ones are 
   expect(rows.map(text)).toEqual(['1 Rank 1 C CyInvoker Level 90', '2 Rank 2 B BoMonk Level 80', '\u{2013} Unranked A AnnNo build yet']);
 });
 
-test('the league invite and a command can be copied', async () => {
+test('the league invite can be opened, and it and a command can be copied', async () => {
   const { user } = await start('#home');
+  expect(screen.getByRole('link', { name: LEAGUE_INVITE }).getAttribute('href')).toBe(LEAGUE_INVITE);
   await user.click(screen.getByRole('button', { name: 'Copy invite link' }));
   expect(await navigator.clipboard.readText()).toBe(LEAGUE_INVITE);
   await user.click(screen.getByRole('button', { name: 'Copy /build add' }));

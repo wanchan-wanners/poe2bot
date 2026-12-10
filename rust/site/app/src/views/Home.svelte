@@ -40,7 +40,7 @@
 
     <SectionHeading text="Join the private league" />
     <div class="league">
-      <CopyField text={LEAGUE_INVITE} what="invite link" />
+      <CopyField text={LEAGUE_INVITE} href={LEAGUE_INVITE} what="invite link" />
       <StepList {steps} />
     </div>
 

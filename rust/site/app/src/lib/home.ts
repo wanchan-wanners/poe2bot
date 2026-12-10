@@ -6,13 +6,13 @@ import { currentBuild } from './players';
 // The server's invite. While it's empty, the setup popup says the link is coming soon.
 export const DISCORD_INVITE: string = 'https://discord.gg/bGWhgATDTe';
 
-// A placeholder until the private league's invite exists. Put the real link here.
-export const LEAGUE_INVITE = 'https://example.com/fat-ark-private-league';
+// The private league's invite, made on pathofexile2.com.
+export const LEAGUE_INVITE = 'https://pathofexile2.com/private-leagues/join/sLightly+Fat/dsAfHs992Ze_C5x7aD7X';
 
 export const JOIN_STEPS = [
   'Open the invite link and accept it.',
   'Make a new character.',
-  'Choose the Fat Ark private league for that character.',
+  'Choose the sLightly Fat private league for that character.',
 ];
 
 /** Each id names img/guide/<id>.gif and its still picture, <id>.png (rust/site/guide/). */
