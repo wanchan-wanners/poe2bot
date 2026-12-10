@@ -589,9 +589,13 @@ impl Source {
 /// Split a chat message into (item text, note) when it holds an item copied from the game.
 /// The item starts at "Item Class:" and runs to the first blank line (game copies have none);
 /// anything typed before it or after that blank line is the note. Code fences are ignored.
+/// A paste missing that first line still counts when a line starts with "Rarity:" and a
+/// "--------" line follows, so chat that only mentions rarity is left alone.
 pub fn split_paste(content: &str) -> Option<(String, String)> {
     let content = content.replace('\r', "");
-    let start = content.find("Item Class:")?;
+    let start = content
+        .find("Item Class:")
+        .or_else(|| rarity_start(&content))?;
     let before = &content[..start];
     let rest = &content[start..];
     let (item, after) = match rest.find("\n\n") {
@@ -616,6 +620,20 @@ pub fn split_paste(content: &str) -> Option<(String, String)> {
         .collect::<Vec<_>>()
         .join(" ");
     Some((item, note))
+}
+
+/// Where an item pasted without its "Item Class:" line starts.
+fn rarity_start(content: &str) -> Option<usize> {
+    let start = if content.starts_with("Rarity:") {
+        0
+    } else {
+        content.find("\nRarity:")? + 1
+    };
+    content[start..]
+        .lines()
+        .take_while(|l| !l.trim().is_empty())
+        .any(|l| l.trim() == SEPARATOR)
+        .then_some(start)
 }
 
 /// Crafted or dropped for a pasted item: the note decides when it says so ("dropped",
@@ -766,6 +784,8 @@ pub fn card(
     let mut desc = Vec::new();
     let kind = if item.base.is_empty() || item.base == item.name {
         format!("{} {}", item.rarity.label(), item.class_singular())
+            .trim_end()
+            .to_string()
     } else {
         format!("{} {}", item.rarity.label(), item.base)
     };
@@ -1222,6 +1242,52 @@ Can only be equipped if you are wielding a Bow."#,
         assert!(item.starts_with("Item Class: Jewels") && !item.contains("```"));
         assert_eq!(note, "look what dropped Regal or keep?");
         assert_eq!(parse(&item).unwrap().mods.len(), 2);
+    }
+
+    #[test]
+    fn pasted_without_the_item_class_line() {
+        let bow = "Rarity: Rare\nEmpyrean Siege\nObliterator Bow\n--------\n\
+                   Quality: +21% (augmented)\nPhysical Damage: 335-638 (augmented)\n\
+                   Critical Hit Chance: 9.16% (augmented)\n\
+                   Attacks per Second: 1.30 (augmented)\n--------\n\
+                   Requires: Level 78, 163 Dex\n--------\nSockets: S S\n--------\n\
+                   Item Level: 80\n--------\n\
+                   Bow Attacks fire an additional Arrow (rune)\n\
+                   25% reduced Poison Duration (rune)\n\
+                   Targets can be affected by +1 of your Poisons at the same time (rune)\n\
+                   Bonded: 20% increased Projectile Speed (rune)\n\
+                   Bonded: Gain 13% of Physical Damage as extra Chaos Damage (rune)\n\
+                   --------\n50% reduced Projectile Range (implicit)\n--------\n\
+                   165% increased Physical Damage (fractured)\n\
+                   73% increased Physical Damage\nAdds 20 to 41 Physical Damage\n\
+                   +156 to Accuracy Rating\n+4.16% to Critical Hit Chance\n\
+                   +28 to Dexterity\n18% increased Attack Speed (desecrated)\n\
+                   Companions have 14% increased Attack Speed (desecrated)";
+        for (msg, want) in [
+            (bow.to_string(), ""),
+            (
+                format!("my new bow\n```\n{bow}\n```\n\nthoughts?"),
+                "my new bow thoughts?",
+            ),
+        ] {
+            let (text, note) = split_paste(&msg).unwrap();
+            assert_eq!((text.as_str(), note.as_str()), (bow, want));
+        }
+        let i = parse(bow).unwrap();
+        assert_eq!(
+            (i.name.as_str(), i.base.as_str()),
+            ("Empyrean Siege", "Obliterator Bow")
+        );
+        assert_eq!((i.props.len(), i.item_level), (4, Some(80)));
+        assert_eq!((i.implicits.len(), i.mods.len()), (6, 8));
+        let c = card(&i, &Poster::default(), "", None, None);
+        assert!(
+            c.description
+                .starts_with("Rare Obliterator Bow\nItem level 80")
+        );
+
+        assert_eq!(split_paste("Rarity: is 100% enough?"), None);
+        assert_eq!(split_paste("what Rarity: do you run\n--------"), None);
     }
 
     #[test]
