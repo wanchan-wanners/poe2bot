@@ -1,4 +1,5 @@
 <script lang="ts">
+  import BeginnerBuilds from '../components/BeginnerBuilds.svelte';
   import GearGuide from '../components/GearGuide.svelte';
   import { GUIDE_PARTS, type GuidePart } from '../lib/route.svelte';
   import PageHeader from '../ui/PageHeader.svelte';
@@ -34,7 +35,9 @@
 
 {#snippet panel(p: string)}
     {#if p === 'builds'}
-      <p class="about">Beginner builds are coming soon.</p>
+      {#if shown === 'builds'}
+        <BeginnerBuilds />
+      {/if}
     {:else if p === 'gear'}
       {#if shown === 'gear'}
         <GearGuide />

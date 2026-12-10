@@ -13,6 +13,17 @@ test('each part is a tab, starting on the beginner builds', async () => {
   expect(selected()).toBe('Beginner builds');
 });
 
+test('each beginner build links to its guide safely', async () => {
+  await start('#guide');
+  expect([...main().querySelectorAll('.builds h2')].map(text)).toEqual(['Chaos DoT Lich', 'Djinn Sorceress', 'Shadow Trapper', 'Chaos Dagger Shades']);
+  const links = [...main().querySelectorAll('.builds a')];
+  expect(links).toHaveLength(4);
+  for (const a of links) {
+    expect(a.getAttribute('href')).toMatch(/^https:\/\/mobalytics\.gg\/poe-2\/builds\//);
+    expect(a.getAttribute('rel')).toBe('noopener noreferrer');
+  }
+});
+
 test('the gear layout names each priority for screen readers', async () => {
   await start('#guide-gear');
   expect(text(main().querySelector('.panel h2')!)).toBe('Weapon');
